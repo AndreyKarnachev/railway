@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Railway Ticketing System</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--text:#1d2733;--muted:#6b7785;--accent:#1f6feb;--line:#dde3ea;--bad:#c62828}
+@media(prefers-color-scheme:dark){:root{--bg:#14181d;--card:#1e242b;--text:#e6ebf0;--muted:#97a3b0;--accent:#5a9bff;--line:#323b45;--bad:#ef6b6b}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--text)}
+header{background:var(--accent);color:#fff;padding:14px 24px;font-size:20px;font-weight:600}
+nav{display:flex;gap:4px;padding:12px 24px 0}nav button{border:0;background:none;color:var(--muted);padding:10px 16px;font:inherit;cursor:pointer;border-bottom:3px solid transparent}
+nav button.on{color:var(--accent);border-color:var(--accent);font-weight:600}
+main{max-width:1250px;margin:0 auto;padding:20px 24px;display:grid;grid-template-columns:minmax(340px,430px) 1fr;gap:0 20px;align-items:start}@media(max-width:900px){main{grid-template-columns:1fr}}.col{min-width:0}.scroll{overflow-x:auto}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}input,select{width:100%;padding:9px;font:inherit;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text)}
+.row{display:flex;gap:12px}.row>*{flex:1}button.b{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:9px 16px;font:inherit;cursor:pointer;margin-top:12px}
+button.s{background:none;color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer;margin-left:6px}button.s.del{color:var(--bad)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 6px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-size:13px;font-weight:500}
+.train{display:flex;align-items:center;gap:10px;padding:9px;border:1px solid var(--line);border-radius:6px;margin:6px 0;cursor:pointer}.train input{width:auto}
+.price{font-size:22px;font-weight:600;margin-top:12px}.empty{color:var(--muted);padding:12px 0}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 18px;border-radius:8px;display:none}
+#toast.err{background:var(--bad);color:#fff}dialog{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);min-width:320px}
+</style></head><body>
+<header>🚆 Railway Ticketing System</header>
+<main>
+<div class="col"><section id="book"></section><section id="cus"></section></div>
+<div class="col"><section id="res"></section></div>
+</main>
+<div id="toast"></div>
+<dialog id="dlg"></dialog>
+<script>
+let S={customers:[],bookings:[],trains:[],cities:[]},found=[];
+const $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0'), tm=t=>pad(t.hour)+':'+pad(t.minute);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(m,err){const t=$('toast');t.textContent=m;t.className=err?'err':'';t.style.display='block';setTimeout(()=>t.style.display='none',2800)}
+async function api(method,url,body){
+  const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const d=await r.json(); if(!r.ok){toast(d.error,true);throw new Error(d.error)} return d}
+async function refresh(){S=await api('GET','/api/state');render()}
+const cOpts=(sel)=>S.customers.map(c=>`<option value="${c.id}" ${c.id==sel?'selected':''}>${esc(c.name)} (age ${c.age})</option>`).join('');
+const cityOpts=(sel)=>S.cities.map(c=>`<option ${c==sel?'selected':''}>${c}</option>`).join('');
+
+function render(){renderBook();renderRes();renderCus()}
+
+function renderBook(){
+  const keep=id=>$(id)?$(id).value:'';
+  const [cu,o,d,t]=['cust','orig','dest','time'].map(keep);
+  $('book').innerHTML=S.customers.length?`<div class="card"><h3>1. Journey details</h3>
+  <label>Customer</label><select id="cust">${cOpts(cu)}</select>
+  <div id="pt"></div>
+  <div class="row"><div><label>Ticket type</label><select id="tick"><option value="one-way">One-way (€10)</option><option value="round-trip">Round-trip (€20)</option></select></div>
+  <div><label>Earliest departure (15-min buffer applies)</label><input type="time" id="time" value="${t||'08:00'}"></div></div>
+  <div class="row"><div><label>From</label><select id="orig">${cityOpts(o||'Sofia')}</select></div><div><label>To</label><select id="dest">${cityOpts(d||'Plovdiv')}</select></div></div>
+  <button class="b" onclick="search()">Search trains</button></div><div id="results"></div>`
+  :`<div class="card empty">Add a customer first (see "Add customer" below).</div>`;
+  if($('cust')){$('cust').onchange=custChanged;custChanged()}
+}
+function curCust(){return S.customers.find(c=>c.id==$('cust').value)}
+function custChanged(){const c=curCust();
+  $('pt').innerHTML=c.type==='child'?'<p class="empty">Child fare (age ≤ 16) applied automatically.</p>':c.type==='senior'?'<p class="empty">Senior fare (age ≥ 60) applied automatically.</p>'
+   :'<label>Passenger type</label><select id="pass"><option value="adult">Adult</option><option value="family">Family (travelling with child)</option></select>';
+  $('results').innerHTML='';found=[]}
+async function search(){
+  const o=$('orig').value,d=$('dest').value;
+  if(o===d)return toast('Origin and destination must differ',true);
+  found=await api('GET',`/api/trains?origin=${o}&destination=${d}&time=${$('time').value}`);
+  const c=curCust();
+  $('results').innerHTML=`<div class="card"><h3>2. Choose a train</h3>`+(found.length?found.map((t,i)=>
+   `<label class="train"><input type="radio" name="tr" value="${t.id}" ${i?'':'checked'} onchange="quote()">Train ${t.id} · ${t.origin} → ${t.destination} · ${tm(t)}</label>`).join('')
+   +`<label>Special deal</label><select id="deal" onchange="quote()"><option value="">No deal</option>${c.deals.map(x=>`<option value="${x.code}">${x.label}</option>`).join('')}</select>
+   <div class="price" id="quote"></div><button class="b" onclick="book()">Confirm reservation</button>`:'<div class="empty">No trains available for that route/time.</div>')+'</div>';
+  if(found.length)quote()}
+const sel=()=>({customer_id:$('cust').value,train_id:document.querySelector('input[name=tr]:checked').value,ticket:$('tick').value,passenger:$('pass')?$('pass').value:'adult',coupon:$('deal').value});
+async function quote(){const q=sel();const r=await api('GET','/api/quote?'+new URLSearchParams(q));$('quote').textContent='Price: €'+r.price.toFixed(2)}
+async function book(){const q=sel();const b=await api('POST','/api/bookings',{...q,customer_id:+q.customer_id,train_id:+q.train_id});
+  toast(`Reservation #${b.id} confirmed — €${b.price.toFixed(2)}`);$('results').innerHTML='';await refresh()}
+
+function renderRes(){
+  $('res').innerHTML=`<div class="card"><h3>Reservations</h3><div class="scroll">`+(S.bookings.length?`<table><tr><th>#</th><th>Customer</th><th>Route</th><th>Time</th><th>Ticket</th><th>Deal</th><th>Price</th><th></th></tr>`+S.bookings.map(b=>
+   `<tr><td>${b.id}</td><td>${esc(b.customer)}</td><td>${b.train.origin} → ${b.train.destination}</td><td>${tm(b.train)}</td><td>${b.ticket}<br><small>${b.passenger}</small></td><td>${b.coupon||'—'}</td><td>€${b.price.toFixed(2)}</td>
+   <td><button class="s" onclick="editBooking(${b.id})">Modify</button><button class="s del" onclick="cancel(${b.id})">Cancel</button></td></tr>`).join('')+'</table>':'<div class="empty">No reservations yet.</div>')+'</div></div>'}
+function editBooking(id){const b=S.bookings.find(x=>x.id==id),c=S.customers.find(x=>x.id==b.customer_id);
+  $('dlg').innerHTML=`<h3>Modify reservation #${id}</h3><label>Train</label><select id="m_tr">${S.trains.map(t=>`<option value="${t.id}" ${t.id==b.train_id?'selected':''}>${t.id}: ${t.origin} → ${t.destination} ${tm(t)}</option>`).join('')}</select>
+  <label>Ticket type</label><select id="m_tk"><option value="one-way" ${b.ticket=='one-way'?'selected':''}>One-way</option><option value="round-trip" ${b.ticket=='round-trip'?'selected':''}>Round-trip</option></select>
+  <label>Special deal</label><select id="m_cp"><option value="">No deal</option>${c.deals.map(x=>`<option value="${x.code}" ${x.code==b.coupon?'selected':''}>${x.label}</option>`).join('')}</select>
+  <div class="row"><button class="b" onclick="saveBooking(${id})">Save</button><button class="b" style="background:var(--muted)" onclick="$('dlg').close()">Close</button></div>`;$('dlg').showModal()}
+async function saveBooking(id){const r=await api('PUT','/api/bookings/'+id,{train_id:+$('m_tr').value,ticket:$('m_tk').value,coupon:$('m_cp').value});
+  $('dlg').close();toast('Updated — new price €'+r.price.toFixed(2));refresh()}
+async function cancel(id){if(!confirm('Cancel reservation #'+id+'?'))return;await api('DELETE','/api/bookings/'+id);toast('Reservation cancelled');refresh()}
+
+function renderCus(){
+  $('cus').innerHTML=`<div class="card"><h3>Add customer</h3><div class="row"><div><label>Name</label><input id="c_name"></div><div><label>Age</label><input id="c_age" type="number" min="0" max="120"></div></div>
+  <button class="b" onclick="addCus()">Add customer</button></div><div class="card"><h3>Customers</h3>`+(S.customers.length?`<table><tr><th>ID</th><th>Name</th><th>Age</th><th></th></tr>`+S.customers.map(c=>
+   `<tr><td>${c.id}</td><td>${esc(c.name)}</td><td>${c.age}</td><td><button class="s" onclick="editCus(${c.id})">Edit</button></td></tr>`).join('')+'</table>':'<div class="empty">No customers yet.</div>')+'</div>'}
+async function addCus(){await api('POST','/api/customers',{name:$('c_name').value,age:$('c_age').value});toast('Customer added');refresh()}
+async function editCus(id){const c=S.customers.find(x=>x.id==id);const name=prompt('Name',c.name);if(name===null)return;const age=prompt('Age',c.age);if(age===null)return;
+  await api('PUT','/api/customers/'+id,{name,age});toast('Profile updated');refresh()}
+refresh();
+</script></body></html>

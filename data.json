@@ -1,0 +1,20 @@
+{
+  "customers": [
+    {
+      "id": 1,
+      "name": "Goy Slop",
+      "age": 11
+    }
+  ],
+  "bookings": [
+    {
+      "id": 1,
+      "train_id": 8,
+      "customer_id": 1,
+      "ticket": "round-trip",
+      "passenger": "child",
+      "coupon": "SCHOOL",
+      "price": 14.4
+    }
+  ]
+}
